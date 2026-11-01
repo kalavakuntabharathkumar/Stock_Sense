@@ -1,0 +1,36 @@
+require("dotenv").config();
+const http = require("http");
+const express = require("express");
+const mongoose = require("mongoose");
+const session = require("express-session");
+const MongoStore = require("connect-mongo");
+const passport = require("passport");
+const flash = require("connect-flash");
+const methodOverride = require("method-override");
+const { Server } = require("socket.io");
+const configurePassport = require("./config/passport");
+const routes = require("./routes");
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+app.set("view engine", "ejs");
+app.set("views", __dirname + "/views");
+app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(methodOverride("_method"));
+app.use(express.static("public"));
+app.use(session({ secret: process.env.SESSION_SECRET || "dev-secret", resave: false, saveUninitialized: false, store: process.env.MONGODB_URI ? MongoStore.create({ mongoUrl: process.env.MONGODB_URI }) : undefined, cookie: { httpOnly: true, sameSite: "lax", maxAge: 8 * 60 * 60 * 1000 } }));
+app.use(flash());
+app.use(passport.initialize());
+app.use(passport.session());
+configurePassport(passport);
+app.use((req, res, next) => { res.locals.currentUser = req.user; res.locals.success = req.flash("success"); res.locals.error = req.flash("error"); next(); });
+app.use((req, res, next) => { req.io = io; next(); });
+app.use("/", routes);
+app.use((err, req, res, next) => { console.error(err); req.flash("error", "Something went wrong. Please try again."); res.redirect("back"); });
+io.on("connection", socket => console.log("Inventory dashboard connected:", socket.id));
+const port = process.env.PORT || 3000;
+mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/stocksense")
+  .then(() => server.listen(port, () => console.log(`StockSense running on ${port}`)))
+  .catch(err => { console.error("MongoDB connection failed:", err.message); process.exit(1); });
+module.exports = { app, server };
